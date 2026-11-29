@@ -679,7 +679,13 @@ defmodule ZcashExplorerWeb.BlockLive do
   end
 
   defp coinbase_tx_breakdown(full) when is_map(full) do
-    transparent = tx_output_total(full)  # only transparent vouts
+    # Handle both atom-keyed structs and string-keyed RPC maps
+    vouts = Map.get(full, :vout) || Map.get(full, "vout") || []
+    transparent =
+      Enum.reduce(vouts, 0.0, fn vout, acc ->
+        val = Map.get(vout, :value) || Map.get(vout, "value") || 0.0
+        acc + val
+      end)
 
     ironwood_zats = abs(get_value_balance_zats(full, :ironwood))
     sapling_zats = abs(get_value_balance_zats(full, :sapling))
