@@ -231,6 +231,37 @@ defmodule ZcashExplorerWeb.BlockLive do
                   <dt class="text-gray-500">Total Fees</dt>
                   <dd class="mt-1 font-medium"><%= format_zec(total_fees(@block, @full_cache)) %> ZEC</dd>
                 </div>
+                <%= if breakdown = coinbase_breakdown(@block, @full_cache) do %>
+                  <div class="col-span-2">
+                    <details class="group mt-1">
+                      <summary class="cursor-pointer text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 list-none flex items-center gap-1">
+                        <span class="group-open:rotate-90 transition-transform inline-block text-xs">▶</span>
+                        Coinbase breakdown
+                        <span class="font-mono text-gray-700 dark:text-gray-200 ml-1"><%= format_zec(breakdown.total) %></span>
+                      </summary>
+                      <dl class="mt-2 ml-4 space-y-1 text-sm">
+                        <div class="flex justify-between gap-4 max-w-xs">
+                          <dt class="text-gray-500">Transparent miner</dt>
+                          <dd class="font-mono"><%= format_zec(breakdown.transparent) %></dd>
+                        </div>
+                        <div class="flex justify-between gap-4 max-w-xs">
+                          <dt class="text-gray-500">Ironwood (shielded)</dt>
+                          <dd class="font-mono text-emerald-600 dark:text-emerald-400"><%= format_zec(breakdown.ironwood) %></dd>
+                        </div>
+                        <%= if breakdown.sapling > 0 do %>
+                          <div class="flex justify-between gap-4 max-w-xs">
+                            <dt class="text-gray-500">Sapling (shielded)</dt>
+                            <dd class="font-mono"><%= format_zec(breakdown.sapling) %></dd>
+                          </div>
+                        <% end %>
+                        <div class="flex justify-between gap-4 max-w-xs font-medium border-t border-gray-200 dark:border-gray-700 pt-1">
+                          <dt class="text-gray-700 dark:text-gray-200">Total coinbase</dt>
+                          <dd class="font-mono"><%= format_zec(breakdown.total) %></dd>
+                        </div>
+                      </dl>
+                    </details>
+                  </div>
+                <% end %>
               </dl>
             </div>
             <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 sm:p-6">
@@ -271,32 +302,6 @@ defmodule ZcashExplorerWeb.BlockLive do
               </dl>
             </div>
           </div>
-          <%= if breakdown = coinbase_breakdown(@block, @full_cache) do %>
-          <div class="bg-white dark:bg-gray-800 shadow rounded-lg px-4 py-3 sm:px-5 sm:py-4 mt-4 sm:mt-6">
-            <h3 class="font-semibold text-sm sm:text-base">Coinbase Outputs</h3>
-            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-3">Transparent + shielded coinbase created in this block</p>
-            <dl class="flex flex-wrap gap-x-8 gap-y-3 text-sm">
-              <div class="min-w-[8rem]">
-                <dt class="text-gray-500 text-xs">Transparent miner</dt>
-                <dd class="mt-0.5 font-mono font-medium"><%= format_zec(breakdown.transparent) %></dd>
-              </div>
-              <div class="min-w-[8rem] border-l-2 border-emerald-500 pl-3">
-                <dt class="text-gray-500 text-xs">Ironwood (shielded)</dt>
-                <dd class="mt-0.5 font-mono font-medium text-emerald-600 dark:text-emerald-400"><%= format_zec(breakdown.ironwood) %></dd>
-              </div>
-              <%= if breakdown.sapling > 0 do %>
-                <div class="min-w-[8rem]">
-                  <dt class="text-gray-500 text-xs">Sapling (shielded)</dt>
-                  <dd class="mt-0.5 font-mono font-medium"><%= format_zec(breakdown.sapling) %></dd>
-                </div>
-              <% end %>
-              <div class="min-w-[8rem]">
-                <dt class="text-gray-500 text-xs">Total coinbase</dt>
-                <dd class="mt-0.5 font-mono font-semibold"><%= format_zec(breakdown.total) %></dd>
-              </div>
-            </dl>
-          </div>
-          <% end %>
           <h2 class="text-base sm:text-lg font-semibold mt-6 sm:mt-10 mb-3 sm:mb-4">
             Transactions included in this block
           </h2>
