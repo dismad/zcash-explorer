@@ -271,6 +271,29 @@ defmodule ZcashExplorerWeb.BlockLive do
               </dl>
             </div>
           </div>
+          <%= if breakdown = coinbase_breakdown(@block, @full_cache) do %>
+          <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 sm:p-6 mt-4 sm:mt-6">
+            <h3 class="font-semibold mb-3 sm:mb-4">Coinbase Outputs</h3>
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <dt class="text-gray-500">Transparent miner</dt>
+                <dd class="mt-1 font-medium"><%= format_zec(breakdown.transparent) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Ironwood (shielded)</dt>
+                <dd class="mt-1 font-medium text-emerald-600 dark:text-emerald-400"><%= format_zec(breakdown.ironwood) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Sapling (shielded)</dt>
+                <dd class="mt-1 font-medium"><%= format_zec(breakdown.sapling) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Total coinbase</dt>
+                <dd class="mt-1 font-semibold"><%= format_zec(breakdown.total) %> ZEC</dd>
+              </div>
+            </dl>
+          </div>
+          <% end %>
           <h2 class="text-base sm:text-lg font-semibold mt-6 sm:mt-10 mb-3 sm:mb-4">
             Transactions included in this block
           </h2>
@@ -298,6 +321,13 @@ defmodule ZcashExplorerWeb.BlockLive do
                       <td class="px-2 sm:px-4 py-2 sm:py-4 font-mono text-indigo-600 hover:text-indigo-500">
                         <a href={tx_link(tx)} class="sm:hidden"><%= String.slice(tx.txid, 0, 10) %>…</a>
                         <a href={tx_link(tx)} class="hidden sm:inline"><%= tx.txid %></a>
+                        <%= if is_coinbase_struct?(full) do %>
+                          <% cb = coinbase_tx_breakdown(full) %>
+                          <div class="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 mt-0.5 font-sans">
+                            <%= if cb.ironwood > 0 do %>IW +<%= format_zec(cb.ironwood) %> <% end %>
+                            <%= if cb.sapling > 0 do %>Sapling +<%= format_zec(cb.sapling) %><% end %>
+                          </div>
+                        <% end %>
                       </td>
                       <td class="px-2 sm:px-4 py-2 sm:py-4 text-right whitespace-nowrap">
                         <%= format_zec(in_total) %>
@@ -630,4 +660,51 @@ defmodule ZcashExplorerWeb.BlockLive do
       true -> "#{div(diff, 3600)} hours ago"
     end
   end
+
+  # Shielded coinbase support (Ironwood + Sapling). Transparent amounts unchanged.
+  defp coinbase_breakdown(nil, _), do: nil
+  defp coinbase_breakdown(block, full_cache) do
+    cb_tx =
+      Enum.find(block.tx || [], fn tx ->
+        is_coinbase_struct?(tx)
+      end)
+
+    case cb_tx do
+      nil -> nil
+      tx ->
+        full = Map.get(full_cache, tx.txid) || tx
+        breakdown = coinbase_tx_breakdown(full)
+        if breakdown.total > 0, do: breakdown, else: nil
+    end
+  end
+
+  defp coinbase_tx_breakdown(full) when is_map(full) do
+    transparent = tx_output_total(full)  # only transparent vouts
+
+    ironwood_zats = abs(get_value_balance_zats(full, :ironwood))
+    sapling_zats = abs(get_value_balance_zats(full, :sapling))
+
+    ironwood = ironwood_zats / 100_000_000.0
+    sapling = sapling_zats / 100_000_000.0
+
+    %{
+      transparent: transparent,
+      ironwood: ironwood,
+      sapling: sapling,
+      total: transparent + ironwood + sapling
+    }
+  end
+
+  defp get_value_balance_zats(tx, :ironwood) do
+    case Map.get(tx, :ironwood) || Map.get(tx, "ironwood") do
+      %{valueBalanceZat: z} when is_number(z) -> z
+      %{"valueBalanceZat" => z} when is_number(z) -> z
+      _ -> 0
+    end
+  end
+
+  defp get_value_balance_zats(tx, :sapling) do
+    Map.get(tx, :valueBalanceZat) || Map.get(tx, "valueBalanceZat") || 0
+  end
+
 end

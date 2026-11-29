@@ -142,6 +142,30 @@ defmodule ZcashExplorerWeb.TransactionLive do
               </div>
             </div>
           </div>
+          <%= if @tx && is_coinbase_tx?(@tx) do %>
+          <% cb = coinbase_tx_breakdown(@tx) %>
+          <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 sm:p-6 mt-6">
+            <h2 class="text-lg font-semibold mb-4">Coinbase Value Creation</h2>
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <dt class="text-gray-500">Transparent outputs</dt>
+                <dd class="mt-1 font-medium"><%= format_zec(cb.transparent) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Ironwood (shielded)</dt>
+                <dd class="mt-1 font-medium text-emerald-600 dark:text-emerald-400"><%= format_zec(cb.ironwood) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Sapling (shielded)</dt>
+                <dd class="mt-1 font-medium"><%= format_zec(cb.sapling) %> ZEC</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Total created</dt>
+                <dd class="mt-1 font-semibold"><%= format_zec(cb.total) %> ZEC</dd>
+              </div>
+            </dl>
+          </div>
+          <% end %>
           <%= public_transfers_section(assigns) %>
         </div>
       </body>
@@ -370,4 +394,34 @@ defmodule ZcashExplorerWeb.TransactionLive do
   end
 
   defp format_zec(_), do: "0.00000000"
+
+  defp coinbase_tx_breakdown(tx) when is_map(tx) do
+    transparent =
+      Enum.reduce(Map.get(tx, :vout) || Map.get(tx, "vout") || [], 0.0, fn vout, acc ->
+        acc + (Map.get(vout, :value) || Map.get(vout, "value") || 0.0)
+      end)
+
+    ironwood_zats = abs(get_value_balance_zats(tx, :ironwood))
+    sapling_zats = abs(get_value_balance_zats(tx, :sapling))
+
+    %{
+      transparent: transparent,
+      ironwood: ironwood_zats / 100_000_000.0,
+      sapling: sapling_zats / 100_000_000.0,
+      total: transparent + ironwood_zats / 100_000_000.0 + sapling_zats / 100_000_000.0
+    }
+  end
+
+  defp get_value_balance_zats(tx, :ironwood) do
+    case Map.get(tx, :ironwood) || Map.get(tx, "ironwood") do
+      %{valueBalanceZat: z} when is_number(z) -> z
+      %{"valueBalanceZat" => z} when is_number(z) -> z
+      _ -> 0
+    end
+  end
+
+  defp get_value_balance_zats(tx, :sapling) do
+    Map.get(tx, :valueBalanceZat) || Map.get(tx, "valueBalanceZat") || 0
+  end
+
 end
