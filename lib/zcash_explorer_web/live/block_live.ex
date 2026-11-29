@@ -272,24 +272,27 @@ defmodule ZcashExplorerWeb.BlockLive do
             </div>
           </div>
           <%= if breakdown = coinbase_breakdown(@block, @full_cache) do %>
-          <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 sm:p-6 mt-4 sm:mt-6">
-            <h3 class="font-semibold mb-3 sm:mb-4">Coinbase Outputs</h3>
-            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 text-sm">
+          <div class="bg-white dark:bg-gray-800 shadow rounded-lg px-4 py-3 sm:px-5 sm:py-4 mt-4 sm:mt-6">
+            <h3 class="font-semibold text-sm sm:text-base">Coinbase Outputs</h3>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-3">Transparent + shielded coinbase created in this block</p>
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-sm">
               <div>
-                <dt class="text-gray-500">Transparent miner</dt>
-                <dd class="mt-1 font-medium"><%= format_zec(breakdown.transparent) %> ZEC</dd>
+                <dt class="text-gray-500 text-xs">Transparent miner</dt>
+                <dd class="mt-0.5 font-mono font-medium text-right sm:text-left"><%= format_zec(breakdown.transparent) %></dd>
               </div>
-              <div>
-                <dt class="text-gray-500">Ironwood (shielded)</dt>
-                <dd class="mt-1 font-medium text-emerald-600 dark:text-emerald-400"><%= format_zec(breakdown.ironwood) %> ZEC</dd>
+              <div class="border-l-2 border-emerald-500 pl-2">
+                <dt class="text-gray-500 text-xs">Ironwood (shielded)</dt>
+                <dd class="mt-0.5 font-mono font-medium text-emerald-600 dark:text-emerald-400 text-right sm:text-left"><%= format_zec(breakdown.ironwood) %></dd>
               </div>
+              <%= if breakdown.sapling > 0 do %>
+                <div>
+                  <dt class="text-gray-500 text-xs">Sapling (shielded)</dt>
+                  <dd class="mt-0.5 font-mono font-medium text-right sm:text-left"><%= format_zec(breakdown.sapling) %></dd>
+                </div>
+              <% end %>
               <div>
-                <dt class="text-gray-500">Sapling (shielded)</dt>
-                <dd class="mt-1 font-medium"><%= format_zec(breakdown.sapling) %> ZEC</dd>
-              </div>
-              <div>
-                <dt class="text-gray-500">Total coinbase</dt>
-                <dd class="mt-1 font-semibold"><%= format_zec(breakdown.total) %> ZEC</dd>
+                <dt class="text-gray-500 text-xs">Total coinbase</dt>
+                <dd class="mt-0.5 font-mono font-semibold text-right sm:text-left"><%= format_zec(breakdown.total) %></dd>
               </div>
             </dl>
           </div>
@@ -321,13 +324,6 @@ defmodule ZcashExplorerWeb.BlockLive do
                       <td class="px-2 sm:px-4 py-2 sm:py-4 font-mono text-indigo-600 hover:text-indigo-500">
                         <a href={tx_link(tx)} class="sm:hidden"><%= String.slice(tx.txid, 0, 10) %>…</a>
                         <a href={tx_link(tx)} class="hidden sm:inline"><%= tx.txid %></a>
-                        <%= if is_coinbase_struct?(full) do %>
-                          <% cb = coinbase_tx_breakdown(full) %>
-                          <div class="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 mt-0.5 font-sans">
-                            <%= if cb.ironwood > 0 do %>IW +<%= format_zec(cb.ironwood) %> <% end %>
-                            <%= if cb.sapling > 0 do %>Sapling +<%= format_zec(cb.sapling) %><% end %>
-                          </div>
-                        <% end %>
                       </td>
                       <td class="px-2 sm:px-4 py-2 sm:py-4 text-right whitespace-nowrap">
                         <%= format_zec(in_total) %>
@@ -351,6 +347,19 @@ defmodule ZcashExplorerWeb.BlockLive do
                           <%= tx_type(full) %>
                           <%= for badge <- pool_badges(full) do %>
                             <%= badge %>
+                          <% end %>
+                          <%= if is_coinbase_struct?(full) do %>
+                            <% cb = coinbase_tx_breakdown(full) %>
+                            <%= if cb.ironwood > 0 do %>
+                              <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+                                IW +<%= format_zec(cb.ironwood) %>
+                              </span>
+                            <% end %>
+                            <%= if cb.sapling > 0 do %>
+                              <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+                                Sapling +<%= format_zec(cb.sapling) %>
+                              </span>
+                            <% end %>
                           <% end %>
                         </div>
                       </td>
