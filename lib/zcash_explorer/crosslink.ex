@@ -2,16 +2,27 @@ defmodule ZcashExplorer.Crosslink do
   @moduledoc """
   Thin wrappers around zebra-crosslink TFL / staking RPCs.
 
-  Constants match ShieldedLabs/crosslink_monolith v14
-  (`librustzcash` `STAKING_PERIOD`, `STAKING_DAY_WINDOW`, `ACTIVE_ROSTER_MAX_N`).
-  Commission split is the v14 feature-net issuance rule: 10% of PoS rewards
-  to active finalizers by weight, 90% to staking bonds.
+  Feature-net constants (STAKING_PERIOD 10368, STAKING_DAY_WINDOW 3456,
+  ACTIVE_ROSTER_MAX 12, 10% commission) have been stable since v14 and
+  remain unchanged through v20.
+
+  v20 RPC changes (important for key joining):
+  - Roster RPCs (get_tfl_roster_*) now return finalizer keys and txids
+    already byte-reversed (matching every other RPC).
+  - getbondinfo / getfinalizerrewardbalance expect keys in that same form.
+  - Hash-like values are hex strings.
+  - Finalizer RPCs include the zfinv1 address beside the key.
+
+  The helpers below treat the hex that comes back from roster / recency /
+  fat-pointer RPCs as the canonical display form. The "raw" form is only
+  kept for callers that still need the pre-v20 byte order.
   """
 
   @default_timeout 12_000
 
-  # v14 feature-net parameters. Block target on the feature net makes the
-  # window ~1 day and the period ~3 days; the chain counts blocks, not wall time.
+  # Feature-net parameters (stable since v14, unchanged in v20).
+  # Block target on the feature net makes the window ~1 day and the
+  # period ~3 days; the chain counts blocks, not wall time.
   @staking_period 10_368
   @staking_day_window 3_456
   @active_roster_max 12
@@ -65,8 +76,8 @@ defmodule ZcashExplorer.Crosslink do
     call(method, [], 15_000)
   end
 
-  # Same as roster(:zats), but finalizer_address is the zfinv1 string when the node knows it.
-  # Falls back to the plain roster on a node that does not have this method yet.
+  # Prefer the method that includes zfinv1 addresses (v20+). Fall back to
+  # the plain roster on older nodes.
   def roster_with_addresses do
     case call("get_tfl_roster_with_addresses", [], 15_000) do
       {:ok, list} when is_list(list) -> {:ok, list}
@@ -74,9 +85,10 @@ defmodule ZcashExplorer.Crosslink do
     end
   end
 
-  # Reward bank in zats. Key is the raw 32-byte finalizer pubkey, same bytes as the roster.
-  def reward_balance(raw_hex) when is_binary(raw_hex) do
-    case call("getfinalizerrewardbalance", [raw_hex]) do
+  # Reward bank in zats. In v20 the key must be the same byte-reversed form
+  # that the roster RPCs return (the display / PubKeyID form).
+  def reward_balance(display_hex) when is_binary(display_hex) do
+    case call("getfinalizerrewardbalance", [display_hex]) do
       {:ok, n} when is_integer(n) -> n
       {:ok, n} when is_float(n) -> trunc(n)
       _ -> 0
@@ -101,7 +113,7 @@ defmodule ZcashExplorer.Crosslink do
   end
 
   def wallet_ufvk do
-    call("get_wallet_ufvk", [], 15_000)
+    call("wallet_ufvk", [], 15_000)
   end
 
   def spendable_funds do
@@ -109,26 +121,16 @@ defmodule ZcashExplorer.Crosslink do
   end
 
   def staking_totals do
-    case staking_positions() do
-      {:ok, %{"active" => active, "withdrawable" => withdrawable}} ->
-        bonded =
-          active
-          |> Map.values()
-          |> List.flatten()
-          |> Enum.reduce(0, fn pos, acc ->
-            acc + (pos["latest_val"] || 0)
-          end)
+    case call("get_tfl_staking_totals", [], 15_000) do
+      {:ok, %{"bonded_zat" => b, "unbonded_zat" => u}} ->
+        {:ok, %{bonded_zat: b, unbonded_zat: u}}
 
-        unbonded =
-          (withdrawable || [])
-          |> Enum.reduce(0, fn pos, acc ->
-            acc + (pos["latest_val"] || pos["value"] || 0)
-          end)
-
-        {:ok, %{bonded_zat: bonded, unbonded_zat: unbonded}}
-
-      {:ok, _} ->
-        {:ok, %{bonded_zat: 0, unbonded_zat: 0}}
+      {:ok, other} when is_map(other) ->
+        {:ok,
+         %{
+           bonded_zat: other["bonded_zat"] || other["bonded"] || 0,
+           unbonded_zat: other["unbonded_zat"] || other["unbonded"] || 0
+         }}
 
       other ->
         other
@@ -136,29 +138,28 @@ defmodule ZcashExplorer.Crosslink do
   end
 
   def bondinfo(bond_key) when is_binary(bond_key) do
-    reversed = reverse_pk(bond_key)
-    call("getbondinfo", [reversed])
+    bond_info(bond_key)
   end
 
   def blockchain_info do
-    call("getblockchaininfo", [], 15_000)
+    call("getblockchaininfo")
   end
 
   def value_pools do
-    case blockchain_info() do
-      {:ok, %{"valuePools" => pools}} when is_list(pools) -> {:ok, pools}
-      other -> other
+    call("getblockchaininfo")
+    |> case do
+      {:ok, %{"value_pools" => pools}} when is_list(pools) -> {:ok, pools}
+      _ -> {:ok, []}
     end
   end
 
   def orchard_pool do
     case value_pools() do
       {:ok, pools} ->
-        pool = Enum.find(pools, &(&1["id"] == "orchard"))
-        {:ok, pool}
+        Enum.find(pools, fn p -> p["id"] == "orchard" end)
 
-      other ->
-        other
+      _ ->
+        nil
     end
   end
 
@@ -176,8 +177,8 @@ defmodule ZcashExplorer.Crosslink do
     end
   end
 
-  # JSON returns block hashes as a list of 32 integers (internal byte order).
-  # Reverse before hex-encoding so it matches getblock / explorer URLs.
+  # v20: hash-like values arrive as hex strings. Older nodes may still send
+  # a 32-byte list in internal order; reverse those so they match getblock.
   def normalize_hash(bytes) when is_list(bytes) and length(bytes) == 32 do
     bytes
     |> Enum.reverse()
@@ -186,9 +187,11 @@ defmodule ZcashExplorer.Crosslink do
   end
 
   def normalize_hash(hash) when is_binary(hash) do
+    cleaned = String.replace(hash, ~r/^0x/i, "")
+
     cond do
-      Regex.match?(~r/^[0-9a-fA-F]{64}$/, hash) ->
-        String.downcase(hash)
+      Regex.match?(~r/^[0-9a-fA-F]{64}$/, cleaned) ->
+        String.downcase(cleaned)
 
       byte_size(hash) == 32 ->
         hash
@@ -204,9 +207,9 @@ defmodule ZcashExplorer.Crosslink do
 
   def normalize_hash(_), do: nil
 
-  # Roster RPCs hex-encode the raw 32-byte key (`serde` hex). Recency and
-  # wallet positions use `PubKeyID`, which reverses those bytes before hex.
-  # Return both so callers can join the two shapes.
+  # v20: roster / recency / fat-pointer keys arrive already in the display
+  # (byte-reversed / PubKeyID) form. We keep both forms so older call sites
+  # that still expect a "raw" value continue to work.
   def pubkey_forms(hex) when is_binary(hex) do
     cleaned =
       hex
@@ -214,8 +217,8 @@ defmodule ZcashExplorer.Crosslink do
       |> String.downcase()
 
     if Regex.match?(~r/^[0-9a-f]{64}$/, cleaned) do
-      reversed = reverse_pk(cleaned)
-      %{raw: cleaned, display: reversed}
+      raw = reverse_pk(cleaned)
+      %{raw: raw, display: cleaned}
     else
       %{raw: cleaned, display: cleaned}
     end
@@ -225,8 +228,9 @@ defmodule ZcashExplorer.Crosslink do
 
   @zfinv_prefix "zfinv1"
 
-  # zfinv1 is 32-byte raw pubkey then 64-byte signature, base64url, no padding.
-  # The roster display key is that pubkey reversed (PubKeyID). Return both.
+  # zfinv1 encodes the raw 32-byte pubkey then a 64-byte signature.
+  # In v20 the roster display key is that pubkey already reversed, so we
+  # return display = reverse(raw) to match the RPC.
   def decode_finalizer_address(@zfinv_prefix <> rest) when byte_size(rest) == 128 do
     case Base.url_decode64(rest, padding: false) do
       {:ok, <<pk::binary-size(32), _sig::binary-size(64)>>} ->

@@ -2,7 +2,7 @@ defmodule ZcashExplorerWeb.CrosslinkLive do
   use Phoenix.LiveView, layout: false
 
   @refresh_ms 12_000
-  # crosslink_monolith v14: STAKING_PERIOD / STAKING_DAY_WINDOW / ACTIVE_ROSTER_MAX_N
+  # crosslink_monolith feature-net (v14–v20): STAKING_PERIOD / STAKING_DAY_WINDOW / ACTIVE_ROSTER_MAX_N
   @staking_day_length 10_368
   @staking_window 3_456
   @active_roster_max 12
