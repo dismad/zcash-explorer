@@ -1,8 +1,8 @@
 # Zcash Explorer
 
-Phoenix LiveView block explorer for Zcash with **Sapling**, **Orchard**, and **Ironwood** support.
+Phoenix LiveView block explorer for Zcash with **Sapling**, **Orchard**, **Ironwood**, and **NU8 / V7** support.
 
-Talks to a local **Zebra** (or zcashd) node over RPC.
+Talks to a local **Zebra** (or zcashd) node over RPC. This fork tracks NU8 (branch ID `0x42E13092`, tx version 7) including post-quantum transparent outputs.
 
 ---
 
@@ -17,7 +17,7 @@ Talks to a local **Zebra** (or zcashd) node over RPC.
 ### Dependencies note
 
 This explorer uses a fork of [zcashex](https://github.com/dismad/zcashex) with **Ironwood**
-support in the transaction schema (`embeds_one :ironwood`).  
+and **NU8 / V7** support in the transaction schema (`valuePoolDeltas`, `pqvin`, `pqvout`, `authdigest`).
 `mix.exs` points at:
 
 ```elixir
@@ -219,6 +219,15 @@ You should get a block height. Fix Zebra RPC / cookie path before debugging the 
 
 ## Features (this fork)
 
+### NU8 / V7
+
+- Transaction version 7 and branch ID `0x42E13092`
+- `valuePoolDeltas` as a list of `{bundleType, bundleVariant, value}` maps
+- Explicit fee from the type-5 (fee) bundle
+- Post-quantum transparent outputs (`pqvout`) and inputs (`pqvin`)
+- PQ outputs shown as ZIP 316 Rev 2 `tu` / `tutest` addresses (typecode `0x04`, Bonsai)
+- `authdigest` displayed on V7 transactions
+
 ### Shielded pools
 
 - **Sapling**, **Orchard**, and **Ironwood** (NU6.3)
@@ -231,6 +240,7 @@ You should get a block height. Fix Zebra RPC / cookie path before debugging the 
   - Δ = fee for pure transparent txs; signed flow for shielding / deshielding
 - Block detail: same flow columns, miner **tag** (name/emoji from coinbase) + **address**
 - Transaction detail: multi-pool fee, action counts, type + pools, public transfers
+- V7 fee extracted from the fee bundle (not inferred from a missing field)
 
 ### Block Radar
 
@@ -254,7 +264,7 @@ You should get a block height. Fix Zebra RPC / cookie path before debugging the 
 | `/block-radar` | Block radar |
 | `/dev/rpc` | RPC discover |
 | `/nodes` | Nodes |
-| `/address/:address` | Transparent address |
+| `/address/:address` | Transparent or PQ (`tu`/`tutest`) address |
 | `/shielded/:address` | Shielded address |
 | `/ua/:address` | Unified address |
 | `/live/orchard_pool` | Orchard pool |
