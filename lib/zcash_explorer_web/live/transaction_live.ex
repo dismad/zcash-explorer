@@ -373,18 +373,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
       g.(vin, :txid) && g.(vin, :vout) != nil ->
         prev_tx = Map.get(full_cache, g.(vin, :txid))
         idx = g.(vin, :vout)
-
-        out =
-          cond do
-            prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, idx) ->
-              Enum.at(prev_tx.vout, idx)
-
-            prev_tx && is_list(prev_tx.pqvout) && Enum.at(prev_tx.pqvout, idx) ->
-              Enum.at(prev_tx.pqvout, idx)
-
-            true ->
-              nil
-          end
+        out = resolve_prev_output(prev_tx, idx)
 
         if out do
           g.(out, :valueZat) || g.(out, :valueSat) ||
@@ -438,21 +427,10 @@ defmodule ZcashExplorerWeb.TransactionLive do
       g.(vin, :txid) && g.(vin, :vout) != nil ->
         prev_tx = Map.get(full_cache, g.(vin, :txid))
         idx = g.(vin, :vout)
-
-        out =
-          cond do
-            prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, idx) ->
-              Enum.at(prev_tx.vout, idx)
-
-            prev_tx && is_list(prev_tx.pqvout) && Enum.at(prev_tx.pqvout, idx) ->
-              Enum.at(prev_tx.pqvout, idx)
-
-            true ->
-              nil
-          end
+        out = resolve_prev_output(prev_tx, idx)
 
         if out do
-          spk = g.(out, :scriptPubKey)
+          spk = g.(out, :scriptPubKey) || g.(out, "scriptPubKey")
           List.first((spk && (Map.get(spk, :addresses) || Map.get(spk, "addresses"))) || []) ||
             pq_output_label(out)
         else
@@ -546,6 +524,27 @@ defmodule ZcashExplorerWeb.TransactionLive do
 
   defp public_input_count(tx), do: length(public_inputs(tx))
   defp public_output_count(tx), do: length(public_outputs(tx))
+
+
+  # Absolute output index: legacy vout[0..k-1], then pqvout[0..] at index k+j
+  defp resolve_prev_output(nil, _), do: nil
+  defp resolve_prev_output(prev_tx, idx) when is_integer(idx) and idx >= 0 do
+    vout = Map.get(prev_tx, :vout) || Map.get(prev_tx, "vout") || []
+    pqvout = Map.get(prev_tx, :pqvout) || Map.get(prev_tx, "pqvout") || []
+    k = length(vout)
+
+    cond do
+      idx < k ->
+        Enum.at(vout, idx)
+
+      idx - k < length(pqvout) ->
+        Enum.at(pqvout, idx - k)
+
+      true ->
+        nil
+    end
+  end
+  defp resolve_prev_output(_, _), do: nil
 
   defp input_fallback_label(vin) when is_map(vin) do
     txid = Map.get(vin, "txid") || Map.get(vin, :txid)
