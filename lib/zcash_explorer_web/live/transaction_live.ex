@@ -88,7 +88,14 @@ defmodule ZcashExplorerWeb.TransactionLive do
                 </div>
                 <div class="flex justify-between">
                   <dt class="text-gray-500">Fee</dt>
-                  <dd class="font-medium"><%= format_zec(tx_fee(@tx, @full_cache)) %> ZEC</dd>
+                  <dd class="font-medium">
+                    <%= if f = explicit_fee_zec(@tx) do %>
+                      <%= format_zec(f) %> ZEC
+                      <span class="text-xs text-gray-400">(explicit)</span>
+                    <% else %>
+                      <%= format_zec(tx_fee(@tx, @full_cache)) %> ZEC
+                    <% end %>
+                  </dd>
                 </div>
               </dl>
             </div>
@@ -122,6 +129,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
                 <div class="flex items-center gap-3">
                   <span class="text-gray-500 text-sm">Type</span>
                   <%= tx_type(@tx) %>
+                  <%= if vb = version_badge(@tx), do: vb %>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-gray-500 text-sm">Pools</span>
@@ -163,6 +171,43 @@ defmodule ZcashExplorerWeb.TransactionLive do
                 <dt class="text-gray-500">Total created</dt>
                 <dd class="mt-1 font-semibold"><%= format_zec(cb.total) %> ZEC</dd>
               </div>
+            </dl>
+          </div>
+          <% end %>
+          <%= if @tx && v7?(@tx) do %>
+          <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-4 sm:p-6 mt-6">
+            <h2 class="text-lg font-semibold mb-4">NU8 / V7 Details</h2>
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <%= if has_value_pool_deltas?(@tx) do %>
+                <div class="sm:col-span-2">
+                  <dt class="text-gray-500 mb-1">Value Pool Deltas</dt>
+                  <dd class="font-mono text-xs bg-gray-50 dark:bg-gray-700 p-2 rounded">
+                    <%= for {pool, delta} <- value_pool_deltas(@tx) do %>
+                      <div><%= pool %>: <%= delta %></div>
+                    <% end %>
+                  </dd>
+                </div>
+              <% end %>
+              <%= if fee = Map.get(@tx, :fee) || Map.get(@tx, "fee") do %>
+                <div>
+                  <dt class="text-gray-500">Explicit Fee (zat)</dt>
+                  <dd class="mt-1 font-medium"><%= fee %></dd>
+                </div>
+              <% end %>
+              <%= if nsm = Map.get(@tx, :nsmValueBalance) || Map.get(@tx, "nsmValueBalance") do %>
+                <div>
+                  <dt class="text-gray-500">NSM Value Balance</dt>
+                  <dd class="mt-1 font-medium"><%= nsm %></dd>
+                </div>
+              <% end %>
+              <%= if cb = Map.get(@tx, :coinbase) || Map.get(@tx, "coinbase") do %>
+                <div class="sm:col-span-2">
+                  <dt class="text-gray-500 mb-1">Coinbase Object</dt>
+                  <dd class="font-mono text-xs bg-gray-50 dark:bg-gray-700 p-2 rounded break-all">
+                    <%= inspect(cb) %>
+                  </dd>
+                </div>
+              <% end %>
             </dl>
           </div>
           <% end %>

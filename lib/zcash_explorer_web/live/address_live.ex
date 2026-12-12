@@ -1,5 +1,6 @@
 defmodule ZcashExplorerWeb.AddressLive do
   use Phoenix.LiveView, layout: false
+  import ZcashExplorerWeb.TransactionHelper
 
   def mount(%{"address" => address} = params, _session, socket) do
     network = Application.get_env(:zcash_explorer, Zcashex, [])[:zcash_network] || "mainnet"
@@ -72,7 +73,12 @@ defmodule ZcashExplorerWeb.AddressLive do
             <div class="lg:col-span-4">
               <div class="bg-white dark:bg-gray-800 shadow rounded-3xl p-6 sticky top-8">
                 <div class="text-sm text-gray-500 mb-2">Details for the Zcash address:</div>
-                <div class="font-mono text-sm break-all mb-8"><%= @address %></div>
+                <div class="font-mono text-sm break-all mb-2"><%= @address %></div>
+                <%= if bonsai_address?(@address) do %>
+                  <div class="mb-6"><%= bonsai_badge() %></div>
+                <% else %>
+                  <div class="mb-6"></div>
+                <% end %>
 
                 <div class="flex justify-center mb-10">
                   <img src={"data:image/png;base64,#{@qr}"} class="w-56 h-56 border border-gray-200 dark:border-gray-700 rounded-3xl" alt="QR Code" />
