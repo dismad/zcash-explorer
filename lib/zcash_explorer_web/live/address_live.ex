@@ -178,12 +178,14 @@ defmodule ZcashExplorerWeb.AddressLive do
   end
 
   defp format_zec(zat) when is_integer(zat) do
-    Float.round(zat / 100_000_000, 8)
+    format_zec(zat / 100_000_000)
   end
-  defp format_zec(zat) when is_number(zat) do
-    Float.round(zat, 8)
+  defp format_zec(zec) when is_number(zec) do
+    :erlang.float_to_binary(zec * 1.0, decimals: 8)
+    |> String.trim_trailing("0")
+    |> String.trim_trailing(".")
   end
-  defp format_zec(_), do: 0.0
+  defp format_zec(_), do: "0"
 
   defp enrich_transactions(txids, address) do
     # Fetch all txs in parallel, then resolve previous outputs with a cache
