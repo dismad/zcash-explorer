@@ -421,26 +421,68 @@ defmodule ZcashExplorerWeb.TransactionHelper do
 
   def version_badge(_), do: nil
 
-  @doc "Prefer explicit fee (ZIP 2002) when present on V7."
+  @doc """
+  Prefer explicit fee.
+  - Integer/float `fee` field if present
+  - Else V7 fee bundle (bundleType 5): fee = -valueZat / 1e8
+  """
   def explicit_fee_zec(tx) when is_map(tx) do
     case Map.get(tx, :fee) || Map.get(tx, "fee") do
-      n when is_integer(n) -> n / 100_000_000.0
-      n when is_float(n) -> n
-      _ -> nil
+      n when is_integer(n) and n >= 0 ->
+        n / 100_000_000.0
+
+      n when is_float(n) and n >= 0 ->
+        n
+
+      _ ->
+        case fee_bundle_zat(tx) do
+          zat when is_integer(zat) -> -zat / 100_000_000.0
+          _ -> nil
+        end
     end
   end
 
   def explicit_fee_zec(_), do: nil
 
+  @doc "valuePoolDeltas as a list of maps (Zebra V7 shape)."
   def value_pool_deltas(tx) when is_map(tx) do
-    Map.get(tx, :valuePoolDeltas) || Map.get(tx, "valuePoolDeltas") || %{}
+    case Map.get(tx, :valuePoolDeltas) || Map.get(tx, "valuePoolDeltas") do
+      list when is_list(list) -> list
+      map when is_map(map) -> map
+      _ -> []
+    end
   end
 
-  def value_pool_deltas(_), do: %{}
+  def value_pool_deltas(_), do: []
 
   def has_value_pool_deltas?(tx) do
-    deltas = value_pool_deltas(tx)
-    is_map(deltas) and deltas != %{}
+    case value_pool_deltas(tx) do
+      list when is_list(list) and list != [] -> true
+      map when is_map(map) and map != %{} -> true
+      _ -> false
+    end
+  end
+
+  @doc "Human label for a V7 bundleType (ZIP 248 registry)."
+  def bundle_type_label(0), do: "Transparent"
+  def bundle_type_label(1), do: "Coinbase"
+  def bundle_type_label(2), do: "Sapling"
+  def bundle_type_label(3), do: "Orchard"
+  def bundle_type_label(4), do: "Ironwood"
+  def bundle_type_label(5), do: "Fee"
+  def bundle_type_label(6), do: "NSM"
+  def bundle_type_label(n) when is_integer(n), do: "Bundle \#{n}"
+  def bundle_type_label(_), do: "Unknown"
+
+  defp fee_bundle_zat(tx) do
+    value_pool_deltas(tx)
+    |> Enum.find(fn d ->
+      is_map(d) and (Map.get(d, "bundleType") || Map.get(d, :bundleType)) == 5
+    end)
+    |> case do
+      nil -> nil
+      d -> Map.get(d, "valueZat") || Map.get(d, :valueZat)
+    end
   end
 
   @doc "Best-effort Bonsai / PQ transparent address detection (ZIP 273/274)."

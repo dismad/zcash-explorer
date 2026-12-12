@@ -181,9 +181,14 @@ defmodule ZcashExplorerWeb.TransactionLive do
               <%= if has_value_pool_deltas?(@tx) do %>
                 <div class="sm:col-span-2">
                   <dt class="text-gray-500 mb-1">Value Pool Deltas</dt>
-                  <dd class="font-mono text-xs bg-gray-50 dark:bg-gray-700 p-2 rounded">
-                    <%= for {pool, delta} <- value_pool_deltas(@tx) do %>
-                      <div><%= pool %>: <%= delta %></div>
+                  <dd class="font-mono text-xs bg-gray-50 dark:bg-gray-700 p-2 rounded space-y-1">
+                    <%= for d <- List.wrap(value_pool_deltas(@tx)) do %>
+                      <% bt = Map.get(d, "bundleType") || Map.get(d, :bundleType) %>
+                      <% zat = Map.get(d, "valueZat") || Map.get(d, :valueZat) || Map.get(d, "value") || Map.get(d, :value) %>
+                      <div>
+                        <%= bundle_type_label(bt) %> (type <%= bt %>):
+                        <%= if is_integer(zat), do: zat / 100_000_000, else: zat %> ZEC
+                      </div>
                     <% end %>
                   </dd>
                 </div>
@@ -284,38 +289,60 @@ defmodule ZcashExplorerWeb.TransactionLive do
   defp tx_fee(nil, _), do: 0.0
 
   defp tx_fee(tx, full_cache) do
-    if is_coinbase_tx?(tx) do
-      0.0
-    else
-      vin_sum = calculate_vin_sum(tx, full_cache)
-      vout_sum = calculate_vout_sum(tx)
-      vpub_old = calculate_vpub_old(tx)
-      vpub_new = calculate_vpub_new(tx)
-      sapling = Map.get(tx, :valueBalanceZat) || Map.get(tx, "valueBalanceZat") || 0
+    # Prefer ZIP 2002 explicit fee on V7
+    case explicit_fee_zec(tx) do
+      f when is_number(f) and f >= 0 ->
+        f
 
-      orchard =
-        case Map.get(tx, :orchard) || Map.get(tx, "orchard") do
-          %{valueBalanceZat: z} when is_number(z) -> z
-          %{"valueBalanceZat" => z} when is_number(z) -> z
-          _ -> 0
+      _ ->
+        if is_coinbase_tx?(tx) do
+          0.0
+        else
+          vin_sum = calculate_vin_sum(tx, full_cache)
+          vout_sum = calculate_vout_sum(tx)
+          vpub_old = calculate_vpub_old(tx)
+          vpub_new = calculate_vpub_new(tx)
+          sapling = Map.get(tx, :valueBalanceZat) || Map.get(tx, "valueBalanceZat") || 0
+
+          orchard =
+            case Map.get(tx, :orchard) || Map.get(tx, "orchard") do
+              %{valueBalanceZat: z} when is_number(z) -> z
+              %{"valueBalanceZat" => z} when is_number(z) -> z
+              _ -> 0
+            end
+
+          ironwood =
+            case Map.get(tx, :ironwood) || Map.get(tx, "ironwood") do
+              %{valueBalanceZat: z} when is_number(z) -> z
+              %{"valueBalanceZat" => z} when is_number(z) -> z
+              _ -> 0
+            end
+
+          # Adjust with valuePoolDeltas when present (V7)
+          deltas = value_pool_deltas(tx)
+          delta_adj =
+            if is_map(deltas) do
+              Enum.reduce(deltas, 0, fn {_k, v}, acc ->
+                if is_number(v), do: acc + round(v), else: acc
+              end)
+            else
+              0
+            end
+
+          fee_zats = vin_sum - vout_sum - vpub_old + vpub_new + sapling + orchard + ironwood + delta_adj
+          # Never show a negative calculated fee for non-coinbase
+          max(fee_zats, 0) / 100_000_000.0
         end
-
-      ironwood =
-        case Map.get(tx, :ironwood) || Map.get(tx, "ironwood") do
-          %{valueBalanceZat: z} when is_number(z) -> z
-          %{"valueBalanceZat" => z} when is_number(z) -> z
-          _ -> 0
-        end
-
-      fee_zats = vin_sum - vout_sum - vpub_old + vpub_new + sapling + orchard + ironwood
-      fee_zats / 100_000_000.0
     end
   end
 
   defp is_coinbase_tx?(tx) do
     vin = Map.get(tx, :vin) || Map.get(tx, "vin") || []
+    v7_cb = Map.get(tx, :coinbase) || Map.get(tx, "coinbase")
+
     match?([%{coinbase: c} | _] when c != nil, vin) or
-      match?([%{"coinbase" => c} | _] when c != nil, vin)
+      match?([%{"coinbase" => c} | _] when c != nil, vin) or
+      (is_map(v7_cb) and v7_cb != %{})
   end
 
   defp calculate_vin_sum(tx, full_cache) do
