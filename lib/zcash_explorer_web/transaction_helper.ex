@@ -214,7 +214,12 @@ defmodule ZcashExplorerWeb.TransactionHelper do
     orchard_zat = get_pool_zat(orchard)
     ironwood_zat = get_pool_zat(ironwood)
 
-    pools = Map.get(tx, "pools") || Map.get(tx, :pools) || []
+    # Prefer valuePoolDeltas when present (V7)
+    deltas = value_pool_deltas(tx)
+    delta_into = delta_negative?(deltas)
+    delta_out = delta_positive?(deltas)
+
+    pools = Map.get(tx, "pools") || Map.get(tx, :pools) || pool_list(tx)
     stored = Map.get(tx, "type") || Map.get(tx, :type)
     stored = if is_binary(stored), do: stored, else: nil
 
@@ -227,14 +232,14 @@ defmodule ZcashExplorerWeb.TransactionHelper do
         (is_list(vjoinsplit) and vjoinsplit != []) or
         Enum.any?(pools, &(&1 in @pure_shielded_pools))
 
-    into_shielded? = value_zat < 0 or orchard_zat < 0 or ironwood_zat < 0
-    out_of_shielded? = value_zat > 0 or orchard_zat > 0 or ironwood_zat > 0
+    into_shielded? = delta_into or value_zat < 0 or orchard_zat < 0 or ironwood_zat < 0
+    out_of_shielded? = delta_out or value_zat > 0 or orchard_zat > 0 or ironwood_zat > 0
 
     cond do
       coinbase? ->
         "coinbase"
 
-      stored in ["shielding", "deshielding", "transparent", "shielded"] ->
+      stored in ["shielding", "deshielding", "transparent", "shielded", "coinbase"] ->
         stored
 
       has_t_in and has_z and (not has_t_out or into_shielded?) ->
@@ -249,6 +254,12 @@ defmodule ZcashExplorerWeb.TransactionHelper do
       has_t_in and has_t_out and not has_z ->
         "transparent"
 
+      has_t_in and not has_t_out and not has_z ->
+        "transparent"
+
+      has_t_out and not has_t_in and not has_z ->
+        "transparent"
+
       has_t_in and has_t_out and has_z ->
         cond do
           into_shielded? -> "shielding"
@@ -256,10 +267,25 @@ defmodule ZcashExplorerWeb.TransactionHelper do
           true -> "mixed"
         end
 
+      has_z ->
+        "shielded"
+
       true ->
-        "mixed"
+        "transparent"
     end
   end
+
+  defp delta_negative?(deltas) when is_map(deltas) do
+    Enum.any?(deltas, fn {_k, v} -> is_number(v) and v < 0 end)
+  end
+
+  defp delta_negative?(_), do: false
+
+  defp delta_positive?(deltas) when is_map(deltas) do
+    Enum.any?(deltas, fn {_k, v} -> is_number(v) and v > 0 end)
+  end
+
+  defp delta_positive?(_), do: false
 
   defp max_pool_abs_zat(tx) do
     [
@@ -301,10 +327,13 @@ defmodule ZcashExplorerWeb.TransactionHelper do
 
   defp is_coinbase?(tx) when is_map(tx) do
     vin = Map.get(tx, "vin") || Map.get(tx, :vin) || []
+    # V7 coinbase: empty vin + coinbase object
+    v7_coinbase = Map.get(tx, :coinbase) || Map.get(tx, "coinbase")
 
     Enum.any?(vin, fn v ->
       is_map(v) and (Map.get(v, "coinbase") != nil or Map.get(v, :coinbase) != nil)
     end) or
+      (is_map(v7_coinbase) and v7_coinbase != %{}) or
       Map.get(tx, "is_coinbase") == true or
       Map.get(tx, :is_coinbase) == true
   end
