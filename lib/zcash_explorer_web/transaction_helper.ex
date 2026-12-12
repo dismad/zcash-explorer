@@ -373,4 +373,61 @@ defmodule ZcashExplorerWeb.TransactionHelper do
         )
     end
   end
+
+  @doc "True for version 7 (NU8 / ZIP 248) transactions."
+  def v7?(tx) when is_map(tx) do
+    version = Map.get(tx, :version) || Map.get(tx, "version")
+    version == 7
+  end
+
+  def v7?(_), do: false
+
+  def version_badge(tx) when is_map(tx) do
+    if v7?(tx) do
+      raw(~S{<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-600 text-white">V7 / NU8</span>})
+    else
+      nil
+    end
+  end
+
+  def version_badge(_), do: nil
+
+  @doc "Prefer explicit fee (ZIP 2002) when present on V7."
+  def explicit_fee_zec(tx) when is_map(tx) do
+    case Map.get(tx, :fee) || Map.get(tx, "fee") do
+      n when is_integer(n) -> n / 100_000_000.0
+      n when is_float(n) -> n
+      _ -> nil
+    end
+  end
+
+  def explicit_fee_zec(_), do: nil
+
+  def value_pool_deltas(tx) when is_map(tx) do
+    Map.get(tx, :valuePoolDeltas) || Map.get(tx, "valuePoolDeltas") || %{}
+  end
+
+  def value_pool_deltas(_), do: %{}
+
+  def has_value_pool_deltas?(tx) do
+    deltas = value_pool_deltas(tx)
+    is_map(deltas) and deltas != %{}
+  end
+
+  @doc "Best-effort Bonsai / PQ transparent address detection (ZIP 273/274)."
+  def bonsai_address?(address) when is_binary(address) do
+    # Bonsai addresses are longer and use a distinct HRP or format.
+    # Common signals: starts with specific prefix once standardized, or very long transparent.
+    # For now flag addresses that look non-standard transparent and are long.
+    String.length(address) > 100 or
+      String.starts_with?(address, "zb") or
+      String.starts_with?(address, "b1")
+  end
+
+  def bonsai_address?(_), do: false
+
+  def bonsai_badge do
+    raw(~S{<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-teal-600 text-white">Bonsai / PQ</span>})
+  end
+
 end
