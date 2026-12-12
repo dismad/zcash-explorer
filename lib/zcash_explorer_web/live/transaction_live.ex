@@ -234,16 +234,17 @@ defmodule ZcashExplorerWeb.TransactionLive do
           </div>
           <div class="space-y-2">
             <%= for vin <- public_inputs(@tx) do %>
-              <% address = get_input_address(vin, @full_cache) || pq_label(vin) %>
+              <% address = get_input_address(vin, @full_cache) %>
               <% amount = get_input_value(vin, @full_cache) %>
+              <% label = address || input_fallback_label(vin) %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
                 <div class="min-w-0">
-                  <%= if address && String.contains?(address, "t") do %>
+                  <%= if address && is_binary(address) && String.starts_with?(address, "t") do %>
                     <a href={"/address/#{address}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= address %></a>
                   <% else %>
-                    <span class="font-mono text-sm text-gray-500 break-all"><%= address %></span>
+                    <span class="font-mono text-sm text-gray-500 break-all"><%= label %></span>
                   <% end %>
-                  <%= if pq?(vin) do %>
+                  <%= if pq_input?(vin) do %>
                     <span class="ml-2 text-xs text-teal-600">PQ</span>
                   <% end %>
                 </div>
@@ -546,6 +547,29 @@ defmodule ZcashExplorerWeb.TransactionLive do
   defp public_input_count(tx), do: length(public_inputs(tx))
   defp public_output_count(tx), do: length(public_outputs(tx))
 
+  defp input_fallback_label(vin) when is_map(vin) do
+    txid = Map.get(vin, "txid") || Map.get(vin, :txid)
+    vout = Map.get(vin, "vout") || Map.get(vin, :vout)
+    cond do
+      is_binary(txid) and vout != nil ->
+        String.slice(txid, 0, 8) <> "…:" <> to_string(vout)
+      is_binary(txid) ->
+        "spend " <> String.slice(txid, 0, 8) <> "…"
+      Map.get(vin, "hex") || Map.get(vin, :hex) ->
+        "PQ/raw input"
+      true ->
+        "—"
+    end
+  end
+  defp input_fallback_label(_), do: "—"
+
+  defp pq_input?(vin) when is_map(vin) do
+    Map.has_key?(vin, "parameterSet") or Map.has_key?(vin, :parameterSet) or
+      Map.has_key?(vin, "commitment") or Map.has_key?(vin, :commitment) or
+      Map.get(vin, "pq") == true
+  end
+  defp pq_input?(_), do: false
+
   defp pq?(vin) when is_map(vin) do
     Map.has_key?(vin, "parameterSet") or Map.has_key?(vin, :parameterSet) or
       Map.has_key?(vin, "scriptSig") and Map.has_key?(vin, "txid") and
@@ -576,7 +600,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
   defp pq_output_label(vout) when is_map(vout) do
     set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "PQ"
     c = Map.get(vout, "commitment") || Map.get(vout, :commitment)
-    if is_binary(c), do: "\#{set} \#{String.slice(c, 0, 12)}…", else: set
+    if is_binary(c), do: set <> " " <> String.slice(c, 0, 12) <> "…", else: set
   end
   defp pq_output_label(_), do: "PQ output"
 
