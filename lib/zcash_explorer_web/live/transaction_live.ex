@@ -1,10 +1,12 @@
 defmodule ZcashExplorerWeb.TransactionLive do
+  alias ZcashExplorerWeb.PqAddress
   use Phoenix.LiveView, layout: false
   import ZcashExplorerWeb.TransactionHelper
 
   @impl true
   def mount(%{"txid" => txid}, session, socket) do
     network = Application.get_env(:zcash_explorer, Zcashex, [])[:zcash_network] || "mainnet"
+    socket = assign(socket, :network, network)
     standalone = Map.get(session, "standalone", true)
 
     case Zcashex.getrawtransaction(txid, 1) do
@@ -270,6 +272,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
               <% address = first_address(vout) %>
               <% pq = pq_output?(vout) %>
               <% value = Map.get(vout, :value) || Map.get(vout, "value") || 0 %>
+              <% vout = if pq, do: Map.put(vout, :network, @network || :testnet), else: vout %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
                 <div class="min-w-0">
                   <%= if address && is_binary(address) do %>
@@ -629,32 +632,29 @@ defmodule ZcashExplorerWeb.TransactionLive do
   defp pq_output_title(_), do: "Post-quantum output"
 
   defp pq_output_label(vout) when is_map(vout) do
-    set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "pq"
     c = Map.get(vout, "commitment") || Map.get(vout, :commitment)
-    n = Map.get(vout, "n") || Map.get(vout, :n)
-    scheme = Map.get(vout, "scheme") || Map.get(vout, :scheme)
-
-    # Bonsai is the 160-bit SPHINCS parameter set (ZIP 273/274)
-    set_label =
-      case String.downcase(to_string(set)) do
-        "bonsai" -> "Bonsai"
-        other -> String.capitalize(other)
+    scheme = Map.get(vout, "scheme") || Map.get(vout, :scheme) || 1
+    network =
+      case Map.get(vout, :network) || Map.get(vout, "network") do
+        n when n in [:mainnet, "mainnet", "main"] -> :mainnet
+        n when n in [:testnet, "testnet", "test"] -> :testnet
+        _ -> :testnet
       end
 
-    commitment_short =
-      if is_binary(c) and byte_size(c) >= 8 do
-        String.slice(c, 0, 8) <> "…" <> String.slice(c, -4, 4)
-      else
-        nil
-      end
+    case c && PqAddress.encode(c, scheme, network) do
+      addr when is_binary(addr) ->
+        addr
 
-    parts =
-      [set_label, commitment_short]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join(" ")
-
-    idx = if is_integer(n), do: " #" <> to_string(n), else: ""
-    parts <> idx
+      _ ->
+        set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "pq"
+        short =
+          if is_binary(c) and byte_size(c) >= 8 do
+            String.slice(c, 0, 8) <> "…"
+          else
+            ""
+          end
+        String.capitalize(to_string(set)) <> " " <> short
+    end
   end
   defp pq_output_label(_), do: "PQ output"
 
