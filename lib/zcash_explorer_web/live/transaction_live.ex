@@ -267,17 +267,22 @@ defmodule ZcashExplorerWeb.TransactionLive do
           </div>
           <div class="space-y-2">
             <%= for vout <- public_outputs(@tx) do %>
-              <% address = first_address(vout) || pq_output_label(vout) %>
+              <% address = first_address(vout) %>
+              <% pq = pq_output?(vout) %>
               <% value = Map.get(vout, :value) || Map.get(vout, "value") || 0 %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
                 <div class="min-w-0">
-                  <%= if address && is_binary(address) && String.starts_with?(address, "t") do %>
+                  <%= if address && is_binary(address) do %>
                     <a href={"/address/#{address}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= address %></a>
+                    <%= if badge = address_badge(address_kind(address)) do %>
+                      <% {label, title} = badge %>
+                      <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title={title}><%= label %></span>
+                    <% end %>
                   <% else %>
-                    <span class="font-mono text-sm text-gray-500 break-all"><%= address %></span>
+                    <span class="font-mono text-sm text-gray-700 dark:text-gray-300 break-all" title={pq_output_title(vout)}><%= pq_output_label(vout) %></span>
                   <% end %>
-                  <%= if pq_output?(vout) do %>
-                    <span class="ml-2 text-xs text-teal-600">PQ</span>
+                  <%= if pq do %>
+                    <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" title="Post-quantum transparent output (Bonsai, 160-bit SPHINCS)">PQ</span>
                   <% end %>
                 </div>
                 <span class="font-medium text-sm whitespace-nowrap">
@@ -416,6 +421,25 @@ defmodule ZcashExplorerWeb.TransactionLive do
       _ -> nil
     end
   end
+
+  # ZIP 316 Rev 2 HRPs
+  # mainnet: u / zu / tu    testnet: utest / zutest / tutest
+  defp address_kind(addr) when is_binary(addr) do
+    cond do
+      String.starts_with?(addr, "tutest") or String.starts_with?(addr, "tu") -> :tu
+      String.starts_with?(addr, "zutest") or String.starts_with?(addr, "zu") -> :zu
+      String.starts_with?(addr, "utest") or String.starts_with?(addr, "u1") -> :u
+      String.starts_with?(addr, "t") -> :transparent
+      String.starts_with?(addr, "z") -> :shielded
+      true -> :other
+    end
+  end
+  defp address_kind(_), do: :other
+
+  defp address_badge(:tu), do: {"tu", "ZIP 316 Rev 2 transparent-enabled (may include PQ receiver)"}
+  defp address_badge(:zu), do: {"zu", "ZIP 316 Rev 2 shielded-only"}
+  defp address_badge(:u), do: {"u", "ZIP 316 Rev 0 unified"}
+  defp address_badge(_), do: nil
 
   defp get_input_address(vin, full_cache) do
     g = fn m, k -> Map.get(m, k) || Map.get(m, to_string(k)) end
@@ -596,10 +620,41 @@ defmodule ZcashExplorerWeb.TransactionLive do
   end
   defp pq_output?(_), do: false
 
+  defp pq_output_title(vout) when is_map(vout) do
+    c = Map.get(vout, "commitment") || Map.get(vout, :commitment) || ""
+    set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "pq"
+    "Post-quantum transparent output. Parameter set: " <> to_string(set) <>
+      ". Commitment: " <> to_string(c)
+  end
+  defp pq_output_title(_), do: "Post-quantum output"
+
   defp pq_output_label(vout) when is_map(vout) do
-    set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "PQ"
+    set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "pq"
     c = Map.get(vout, "commitment") || Map.get(vout, :commitment)
-    if is_binary(c), do: set <> " " <> String.slice(c, 0, 12) <> "…", else: set
+    n = Map.get(vout, "n") || Map.get(vout, :n)
+    scheme = Map.get(vout, "scheme") || Map.get(vout, :scheme)
+
+    # Bonsai is the 160-bit SPHINCS parameter set (ZIP 273/274)
+    set_label =
+      case String.downcase(to_string(set)) do
+        "bonsai" -> "Bonsai"
+        other -> String.capitalize(other)
+      end
+
+    commitment_short =
+      if is_binary(c) and byte_size(c) >= 8 do
+        String.slice(c, 0, 8) <> "…" <> String.slice(c, -4, 4)
+      else
+        nil
+      end
+
+    parts =
+      [set_label, commitment_short]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+    idx = if is_integer(n), do: " #" <> to_string(n), else: ""
+    parts <> idx
   end
   defp pq_output_label(_), do: "PQ output"
 
