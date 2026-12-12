@@ -203,9 +203,19 @@ defmodule ZcashExplorerWeb.PqAddress.Blake2b do
 
   defp init(outlen, pers) do
     pers = String.pad_trailing(pers, 16, <<0>>)
-    # parameter block: digest length | fanout | depth | ... | personal
-    param =
-      <<outlen, 0, 1, 1, 0::32, 0::64, 0::64, 0::64, 0::64, pers::binary-size(16)>>
+    # BLAKE2b parameter block is exactly 64 bytes (RFC 7693)
+    # 0: digest len, 1: key len, 2: fanout, 3: depth,
+    # 4-7: leaf length, 8-15: node offset, 16: node depth,
+    # 17: inner length, 18-31: reserved, 32-47: salt, 48-63: personal
+    param = <<
+      outlen, 0, 1, 1,
+      0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      pers::binary-size(16)
+    >>
     xor_iv(param)
   end
 
