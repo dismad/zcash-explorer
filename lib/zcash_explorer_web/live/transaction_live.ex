@@ -275,14 +275,15 @@ defmodule ZcashExplorerWeb.TransactionLive do
               <% vout = if pq, do: Map.put(vout, :network, @network || :testnet), else: vout %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
                 <div class="min-w-0">
-                  <%= if address && is_binary(address) do %>
-                    <a href={"/address/#{address}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= address %></a>
-                    <%= if badge = address_badge(address_kind(address)) do %>
+                  <% shown = address || pq_output_label(vout) %>
+                  <%= if shown && is_binary(shown) && (String.starts_with?(shown, "t") or String.starts_with?(shown, "u") or String.starts_with?(shown, "z")) do %>
+                    <a href={"/address/#{shown}"} class="font-mono text-sm text-indigo-600 hover:underline break-all" title={if pq, do: pq_output_title(vout), else: ""}><%= shown %></a>
+                    <%= if badge = address_badge(address_kind(shown)) do %>
                       <% {label, title} = badge %>
                       <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title={title}><%= label %></span>
                     <% end %>
                   <% else %>
-                    <span class="font-mono text-sm text-gray-700 dark:text-gray-300 break-all" title={pq_output_title(vout)}><%= pq_output_label(vout) %></span>
+                    <span class="font-mono text-sm text-gray-700 dark:text-gray-300 break-all" title={pq_output_title(vout)}><%= shown %></span>
                   <% end %>
                   <%= if pq do %>
                     <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" title="Post-quantum transparent output (Bonsai, 160-bit SPHINCS)">PQ</span>
