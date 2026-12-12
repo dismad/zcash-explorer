@@ -104,7 +104,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
               <dl class="space-y-4">
                 <div class="flex justify-between">
                   <dt class="text-gray-500">Public Inputs / Outputs</dt>
-                  <dd><%= length(@tx && @tx.vin || []) %> / <%= length(@tx && @tx.vout || []) %></dd>
+                  <dd><%= public_input_count(@tx) %> / <%= public_output_count(@tx) %></dd>
                 </div>
                 <div class="flex justify-between">
                   <dt class="text-gray-500">Shielded Inputs / Outputs</dt>
@@ -230,19 +230,23 @@ defmodule ZcashExplorerWeb.TransactionLive do
       <div class="flex flex-col lg:flex-row lg:items-start gap-4 lg:gap-8">
         <div class="flex-1 min-w-0">
           <div class="text-sm text-gray-500 mb-3">
-            Inputs (<%= length((@tx && @tx.vin) || []) %>)
+            Inputs (<%= public_input_count(@tx) %>)
           </div>
           <div class="space-y-2">
-            <%= for vin <- (@tx && @tx.vin) || [] do %>
-              <% address = get_input_address(vin, @full_cache) || "—" %>
+            <%= for vin <- public_inputs(@tx) do %>
+              <% address = get_input_address(vin, @full_cache) || pq_label(vin) %>
               <% amount = get_input_value(vin, @full_cache) %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
-                <a
-                  href={"/address/#{address}"}
-                  class="font-mono text-sm text-indigo-600 hover:underline break-all"
-                >
-                  <%= address %>
-                </a>
+                <div class="min-w-0">
+                  <%= if address && String.contains?(address, "t") do %>
+                    <a href={"/address/#{address}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= address %></a>
+                  <% else %>
+                    <span class="font-mono text-sm text-gray-500 break-all"><%= address %></span>
+                  <% end %>
+                  <%= if pq?(vin) do %>
+                    <span class="ml-2 text-xs text-teal-600">PQ</span>
+                  <% end %>
+                </div>
                 <span class="font-medium text-sm whitespace-nowrap">
                   <%= format_zec(amount) %> ZEC
                 </span>
@@ -258,24 +262,25 @@ defmodule ZcashExplorerWeb.TransactionLive do
         </div>
         <div class="flex-1 min-w-0">
           <div class="text-sm text-gray-500 mb-3">
-            Outputs (<%= length((@tx && @tx.vout) || []) %>)
+            Outputs (<%= public_output_count(@tx) %>)
           </div>
           <div class="space-y-2">
-            <%= for vout <- (@tx && @tx.vout) || [] do %>
-              <% address = first_address(vout) %>
+            <%= for vout <- public_outputs(@tx) do %>
+              <% address = first_address(vout) || pq_output_label(vout) %>
+              <% value = Map.get(vout, :value) || Map.get(vout, "value") || 0 %>
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
-                <%= if address do %>
-                  <a
-                    href={"/address/#{address}"}
-                    class="font-mono text-sm text-indigo-600 hover:underline break-all"
-                  >
-                    <%= address %>
-                  </a>
-                <% else %>
-                  <span class="font-mono text-sm text-gray-400">No address</span>
-                <% end %>
+                <div class="min-w-0">
+                  <%= if address && is_binary(address) && String.starts_with?(address, "t") do %>
+                    <a href={"/address/#{address}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= address %></a>
+                  <% else %>
+                    <span class="font-mono text-sm text-gray-500 break-all"><%= address %></span>
+                  <% end %>
+                  <%= if pq_output?(vout) do %>
+                    <span class="ml-2 text-xs text-teal-600">PQ</span>
+                  <% end %>
+                </div>
                 <span class="font-medium text-sm whitespace-nowrap">
-                  <%= format_zec(vout.value || 0) %> ZEC
+                  <%= format_zec(value) %> ZEC
                 </span>
               </div>
             <% end %>
@@ -352,24 +357,37 @@ defmodule ZcashExplorerWeb.TransactionLive do
   end
 
   defp get_input_value(vin, full_cache) do
+    g = fn m, k -> Map.get(m, k) || Map.get(m, to_string(k)) end
+
     cond do
-      Map.get(vin, :valueZat) != nil ->
-        Map.get(vin, :valueZat)
+      g.(vin, :valueZat) != nil ->
+        g.(vin, :valueZat)
 
-      Map.get(vin, :valueSat) != nil ->
-        Map.get(vin, :valueSat)
+      g.(vin, :valueSat) != nil ->
+        g.(vin, :valueSat)
 
-      Map.get(vin, :value) != nil ->
-        round(Map.get(vin, :value) * 100_000_000)
+      g.(vin, :value) != nil ->
+        round(g.(vin, :value) * 100_000_000)
 
-      Map.get(vin, :txid) && Map.get(vin, :vout) != nil ->
-        prev_tx = Map.get(full_cache, Map.get(vin, :txid))
+      g.(vin, :txid) && g.(vin, :vout) != nil ->
+        prev_tx = Map.get(full_cache, g.(vin, :txid))
+        idx = g.(vin, :vout)
 
-        if prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, Map.get(vin, :vout)) do
-          out = Enum.at(prev_tx.vout, Map.get(vin, :vout))
+        out =
+          cond do
+            prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, idx) ->
+              Enum.at(prev_tx.vout, idx)
 
-          Map.get(out, :valueZat) || Map.get(out, :valueSat) ||
-            round((Map.get(out, :value) || 0) * 100_000_000)
+            prev_tx && is_list(prev_tx.pqvout) && Enum.at(prev_tx.pqvout, idx) ->
+              Enum.at(prev_tx.pqvout, idx)
+
+            true ->
+              nil
+          end
+
+        if out do
+          g.(out, :valueZat) || g.(out, :valueSat) ||
+            round((g.(out, :value) || 0) * 100_000_000)
         else
           0
         end
@@ -410,17 +428,32 @@ defmodule ZcashExplorerWeb.TransactionLive do
   end
 
   defp get_input_address(vin, full_cache) do
+    g = fn m, k -> Map.get(m, k) || Map.get(m, to_string(k)) end
+
     cond do
-      Map.get(vin, :address) != nil ->
-        Map.get(vin, :address)
+      g.(vin, :address) != nil ->
+        g.(vin, :address)
 
-      Map.get(vin, :txid) && Map.get(vin, :vout) != nil ->
-        prev_tx = Map.get(full_cache, Map.get(vin, :txid))
+      g.(vin, :txid) && g.(vin, :vout) != nil ->
+        prev_tx = Map.get(full_cache, g.(vin, :txid))
+        idx = g.(vin, :vout)
 
-        if prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, Map.get(vin, :vout)) do
-          out = Enum.at(prev_tx.vout, Map.get(vin, :vout))
-          spk = Map.get(out, :scriptPubKey)
-          List.first((spk && Map.get(spk, :addresses)) || [])
+        out =
+          cond do
+            prev_tx && prev_tx.vout && Enum.at(prev_tx.vout, idx) ->
+              Enum.at(prev_tx.vout, idx)
+
+            prev_tx && is_list(prev_tx.pqvout) && Enum.at(prev_tx.pqvout, idx) ->
+              Enum.at(prev_tx.pqvout, idx)
+
+            true ->
+              nil
+          end
+
+        if out do
+          spk = g.(out, :scriptPubKey)
+          List.first((spk && (Map.get(spk, :addresses) || Map.get(spk, "addresses"))) || []) ||
+            pq_output_label(out)
         else
           nil
         end
@@ -432,7 +465,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
 
   defp fetch_prev_txs(tx) do
     txids =
-      (Map.get(tx, :vin) || Map.get(tx, "vin") || [])
+      (public_inputs(tx))
       |> Enum.map(&(Map.get(&1, :txid) || Map.get(&1, "txid")))
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
@@ -495,5 +528,57 @@ defmodule ZcashExplorerWeb.TransactionLive do
   defp get_value_balance_zats(tx, :sapling) do
     Map.get(tx, :valueBalanceZat) || Map.get(tx, "valueBalanceZat") || 0
   end
+
+  defp public_inputs(nil), do: []
+  defp public_inputs(tx) do
+    vin = Map.get(tx, :vin) || Map.get(tx, "vin") || []
+    pq = Map.get(tx, :pqvin) || Map.get(tx, "pqvin") || []
+    vin ++ pq
+  end
+
+  defp public_outputs(nil), do: []
+  defp public_outputs(tx) do
+    vout = Map.get(tx, :vout) || Map.get(tx, "vout") || []
+    pq = Map.get(tx, :pqvout) || Map.get(tx, "pqvout") || []
+    vout ++ pq
+  end
+
+  defp public_input_count(tx), do: length(public_inputs(tx))
+  defp public_output_count(tx), do: length(public_outputs(tx))
+
+  defp pq?(vin) when is_map(vin) do
+    Map.has_key?(vin, "parameterSet") or Map.has_key?(vin, :parameterSet) or
+      Map.has_key?(vin, "scriptSig") and Map.has_key?(vin, "txid") and
+        not Map.has_key?(vin, "scriptSig") or
+      Map.get(vin, "pq") == true
+  end
+  defp pq?(_), do: false
+
+  defp pq_label(vin) when is_map(vin) do
+    cond do
+      Map.get(vin, "txid") || Map.get(vin, :txid) ->
+        txid = Map.get(vin, "txid") || Map.get(vin, :txid)
+        "PQ spend #{String.slice(txid, 0, 8)}…"
+      Map.get(vin, "hex") || Map.get(vin, :hex) ->
+        "PQ/raw input"
+      true ->
+        "—"
+    end
+  end
+  defp pq_label(_), do: "—"
+
+  defp pq_output?(vout) when is_map(vout) do
+    Map.has_key?(vout, "parameterSet") or Map.has_key?(vout, :parameterSet) or
+      Map.has_key?(vout, "commitment") or Map.has_key?(vout, :commitment)
+  end
+  defp pq_output?(_), do: false
+
+  defp pq_output_label(vout) when is_map(vout) do
+    set = Map.get(vout, "parameterSet") || Map.get(vout, :parameterSet) || "PQ"
+    c = Map.get(vout, "commitment") || Map.get(vout, :commitment)
+    if is_binary(c), do: "\#{set} \#{String.slice(c, 0, 12)}…", else: set
+  end
+  defp pq_output_label(_), do: "PQ output"
+
 
 end

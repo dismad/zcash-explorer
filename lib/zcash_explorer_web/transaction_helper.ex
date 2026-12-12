@@ -50,9 +50,13 @@ defmodule ZcashExplorerWeb.TransactionHelper do
     vin = Map.get(tx, "vin") || Map.get(tx, :vin) || []
     vjoinsplit = Map.get(tx, "vjoinsplit") || Map.get(tx, :vjoinsplit) || []
 
+    pqvin = Map.get(tx, "pqvin") || Map.get(tx, :pqvin) || []
+    pqvout = Map.get(tx, "pqvout") || Map.get(tx, :pqvout) || []
+
     has_transparent =
       length(vin) > 0 or
-        length(Map.get(tx, "vout") || Map.get(tx, :vout) || []) > 0
+        length(Map.get(tx, "vout") || Map.get(tx, :vout) || []) > 0 or
+        length(pqvin) > 0 or length(pqvout) > 0
 
     has_sprout = is_list(vjoinsplit) and vjoinsplit != []
     has_sapling = has_sapling?(tx)
