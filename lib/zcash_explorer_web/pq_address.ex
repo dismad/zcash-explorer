@@ -93,7 +93,7 @@ defmodule ZcashExplorerWeb.PqAddress do
   # Pure BLAKE2b so we don't depend on :crypto.hash_init/2 (OTP 24+ only).
   # Supports the personalization string F4Jumble requires.
   defp blake2b(data, outlen, pers) do
-    Blake2b.hash(data, outlen, pers)
+    ZcashExplorerWeb.PqAddress.Blake2b.hash(data, outlen, pers)
   end
 
   # --- Bech32m (BIP 350), no 90-char limit ---
