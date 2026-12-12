@@ -90,11 +90,10 @@ defmodule ZcashExplorerWeb.PqAddress do
   # "UA_F4Jumble_G" + i + j_le16
   defp g_pers(i, j), do: "UA_F4Jumble_G" <> <<i, band(j, 0xFF), bsr(j, 8)>>
 
+  # Pure BLAKE2b so we don't depend on :crypto.hash_init/2 (OTP 24+ only).
+  # Supports the personalization string F4Jumble requires.
   defp blake2b(data, outlen, pers) do
-    # OTP 24+: blake2b with personalization
-    state = :crypto.hash_init(:blake2b, %{size: outlen, personal: pers})
-    state = :crypto.hash_update(state, data)
-    :crypto.hash_final(state)
+    Blake2b.hash(data, outlen, pers)
   end
 
   # --- Bech32m (BIP 350), no 90-char limit ---
@@ -158,4 +157,100 @@ defmodule ZcashExplorerWeb.PqAddress do
     chars = for v <- values, do: String.at(@charset, v)
     Enum.join(chars)
   end
+end
+
+defmodule ZcashExplorerWeb.PqAddress.Blake2b do
+  @moduledoc false
+  import Bitwise
+
+  @iv [
+    0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1,
+    0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179
+  ]
+  @sigma [
+    [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+    [14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3],
+    [11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4],
+    [7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8],
+    [9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13],
+    [2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9],
+    [12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11],
+    [13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10],
+    [6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5],
+    [10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0],
+    [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+    [14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3]
+  ]
+
+  def hash(data, outlen, pers) when outlen in 1..64 do
+    h = init(outlen, pers)
+    h = compress_blocks(h, data, 0)
+    <<result::binary-size(outlen), _::binary>> = pack8(h)
+    result
+  end
+
+  defp compress_blocks(h, data, t) do
+    case data do
+      <<block::binary-size(128), rest::binary>> when byte_size(rest) > 0 ->
+        compress_blocks(compress(h, block, t + 128, false), rest, t + 128)
+      <<block::binary-size(128)>> ->
+        compress(h, block, t + 128, true)
+      partial ->
+        padded = String.pad_trailing(partial, 128, <<0>>)
+        compress(h, padded, t + byte_size(partial), true)
+    end
+  end
+
+  defp init(outlen, pers) do
+    pers = String.pad_trailing(pers, 16, <<0>>)
+    # parameter block: digest length | fanout | depth | ... | personal
+    param =
+      <<outlen, 0, 1, 1, 0::32, 0::64, 0::64, 0::64, 0::64, pers::binary-size(16)>>
+    xor_iv(param)
+  end
+
+  defp xor_iv(param) do
+    <<p0::64-little, p1::64-little, p2::64-little, p3::64-little,
+      p4::64-little, p5::64-little, p6::64-little, p7::64-little>> = param
+    Enum.zip(@iv, [p0, p1, p2, p3, p4, p5, p6, p7])
+    |> Enum.map(fn {a, b} -> bxor(a, b) end)
+  end
+
+  defp compress(h, block, t, last?) do
+    v = h ++ @iv
+    v = List.replace_at(v, 12, bxor(Enum.at(v, 12), t &&& 0xFFFFFFFFFFFFFFFF))
+    v = List.replace_at(v, 13, bxor(Enum.at(v, 13), bsr(t, 64)))
+    v = if last?, do: List.replace_at(v, 14, bnot(Enum.at(v, 14)) &&& 0xFFFFFFFFFFFFFFFF), else: v
+    m = for <<x::64-little <- block>>, do: x
+    v = Enum.reduce(0..11, v, fn r, v -> round(v, m, r) end)
+    Enum.with_index(h) |> Enum.map(fn {hi, i} -> bxor(bxor(hi, Enum.at(v, i)), Enum.at(v, i + 8)) end)
+  end
+
+  defp round(v, m, r) do
+    s = Enum.at(@sigma, r)
+    v = mix(v, m, 0, 4, 8, 12, Enum.at(s, 0), Enum.at(s, 1))
+    v = mix(v, m, 1, 5, 9, 13, Enum.at(s, 2), Enum.at(s, 3))
+    v = mix(v, m, 2, 6, 10, 14, Enum.at(s, 4), Enum.at(s, 5))
+    v = mix(v, m, 3, 7, 11, 15, Enum.at(s, 6), Enum.at(s, 7))
+    v = mix(v, m, 0, 5, 10, 15, Enum.at(s, 8), Enum.at(s, 9))
+    v = mix(v, m, 1, 6, 11, 12, Enum.at(s, 10), Enum.at(s, 11))
+    v = mix(v, m, 2, 7, 8, 13, Enum.at(s, 12), Enum.at(s, 13))
+    mix(v, m, 3, 4, 9, 14, Enum.at(s, 14), Enum.at(s, 15))
+  end
+
+  defp mix(v, m, a, b, c, d, xi, yi) do
+    va = Enum.at(v, a); vb = Enum.at(v, b); vc = Enum.at(v, c); vd = Enum.at(v, d)
+    va = band(va + vb + Enum.at(m, xi), 0xFFFFFFFFFFFFFFFF)
+    vd = rotr64(bxor(vd, va), 32)
+    vc = band(vc + vd, 0xFFFFFFFFFFFFFFFF)
+    vb = rotr64(bxor(vb, vc), 24)
+    va = band(va + vb + Enum.at(m, yi), 0xFFFFFFFFFFFFFFFF)
+    vd = rotr64(bxor(vd, va), 16)
+    vc = band(vc + vd, 0xFFFFFFFFFFFFFFFF)
+    vb = rotr64(bxor(vb, vc), 63)
+    v |> List.replace_at(a, va) |> List.replace_at(b, vb) |> List.replace_at(c, vc) |> List.replace_at(d, vd)
+  end
+
+  defp rotr64(x, n), do: band(bor(bsr(x, n), bsl(x, 64 - n)), 0xFFFFFFFFFFFFFFFF)
+  defp pack8(h), do: for x <- h, into: <<>>, do: <<x::64-little>>
 end
