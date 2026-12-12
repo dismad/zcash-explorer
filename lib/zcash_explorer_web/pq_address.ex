@@ -6,6 +6,8 @@ defmodule ZcashExplorerWeb.PqAddress do
   Then: append HRP padded to 16 bytes, F4Jumble, Bech32m.
   """
 
+  import Bitwise
+
   @typecode 0x04
   @item_len 0x21
   @outbytes 64
@@ -86,7 +88,7 @@ defmodule ZcashExplorerWeb.PqAddress do
   # "UA_F4Jumble_H" + i + 0 + 0
   defp h_pers(i), do: "UA_F4Jumble_H" <> <<i, 0, 0>>
   # "UA_F4Jumble_G" + i + j_le16
-  defp g_pers(i, j), do: "UA_F4Jumble_G" <> <<i, j &&& 0xFF, j >>> 8>>
+  defp g_pers(i, j), do: "UA_F4Jumble_G" <> <<i, band(j, 0xFF), bsr(j, 8)>>
 
   defp blake2b(data, outlen, pers) do
     # OTP 24+: blake2b with personalization
@@ -103,25 +105,25 @@ defmodule ZcashExplorerWeb.PqAddress do
     five = convert_bits(data, 8, 5, true)
     values = hrp_expand(hrp) ++ five ++ [0, 0, 0, 0, 0, 0]
     chk = bxor(polymod(values), @bech32m_const)
-    checksum = for i <- 0..5, do: bsr(chk, 5 * (5 - i)) &&& 31
+    checksum = for i <- 0..5, do: band(bsr(chk, 5 * (5 - i)), 31)
     hrp <> "1" <> to_charset(five ++ checksum)
   end
 
   defp hrp_expand(hrp) do
     upper = for <<c <- hrp>>, do: bsr(c, 5)
-    lower = for <<c <- hrp>>, do: c &&& 31
+    lower = for <<c <- hrp>>, do: band(c, 31)
     upper ++ [0] ++ lower
   end
 
   defp polymod(values) do
     Enum.reduce(values, 1, fn v, chk ->
       b = bsr(chk, 25)
-      chk = bxor(bsl(chk &&& 0x1FFFFFF, 5), v)
-      chk = if (b &&& 1) != 0, do: bxor(chk, 0x3B6A57B2), else: chk
-      chk = if (b &&& 2) != 0, do: bxor(chk, 0x26508E6D), else: chk
-      chk = if (b &&& 4) != 0, do: bxor(chk, 0x1EA119FA), else: chk
-      chk = if (b &&& 8) != 0, do: bxor(chk, 0x3D4233DD), else: chk
-      if (b &&& 16) != 0, do: bxor(chk, 0x2A1462B3), else: chk
+      chk = bxor(bsl(band(chk, 0x1FFFFFF), 5), v)
+      chk = if (band(b, 1)) != 0, do: bxor(chk, 0x3B6A57B2), else: chk
+      chk = if (band(b, 2)) != 0, do: bxor(chk, 0x26508E6D), else: chk
+      chk = if (band(b, 4)) != 0, do: bxor(chk, 0x1EA119FA), else: chk
+      chk = if (band(b, 8)) != 0, do: bxor(chk, 0x3D4233DD), else: chk
+      if (band(b, 16)) != 0, do: bxor(chk, 0x2A1462B3), else: chk
     end)
   end
 
