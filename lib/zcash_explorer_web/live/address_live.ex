@@ -1,6 +1,5 @@
 defmodule ZcashExplorerWeb.AddressLive do
   use Phoenix.LiveView, layout: false
-  import ZcashExplorerWeb.TransactionHelper
 
   def mount(%{"address" => address} = params, _session, socket) do
     network = Application.get_env(:zcash_explorer, Zcashex, [])[:zcash_network] || "mainnet"
@@ -73,12 +72,7 @@ defmodule ZcashExplorerWeb.AddressLive do
             <div class="lg:col-span-4">
               <div class="bg-white dark:bg-gray-800 shadow rounded-3xl p-6 sticky top-8">
                 <div class="text-sm text-gray-500 mb-2">Details for the Zcash address:</div>
-                <div class="font-mono text-sm break-all mb-2"><%= @address %></div>
-                <%= if bonsai_address?(@address) do %>
-                  <div class="mb-6"><%= bonsai_badge() %></div>
-                <% else %>
-                  <div class="mb-6"></div>
-                <% end %>
+                <div class="font-mono text-sm break-all mb-8"><%= @address %></div>
 
                 <div class="flex justify-center mb-10">
                   <img src={"data:image/png;base64,#{@qr}"} class="w-56 h-56 border border-gray-200 dark:border-gray-700 rounded-3xl" alt="QR Code" />
@@ -192,11 +186,57 @@ defmodule ZcashExplorerWeb.AddressLive do
   defp format_zec(_), do: 0.0
 
   defp enrich_transactions(txids, address) do
-    txids
-    |> Enum.map(fn txid ->
-      {:ok, tx} = Zcashex.getrawtransaction(txid, 1)
+    # Fetch all txs in parallel, then resolve previous outputs with a cache
+    txs =
+      txids
+      |> Task.async_stream(
+        fn txid ->
+          case Zcashex.getrawtransaction(txid, 1) do
+            {:ok, tx} -> {txid, tx}
+            _ -> {txid, nil}
+          end
+        end,
+        max_concurrency: 16,
+        timeout: 30_000,
+        on_timeout: :kill_task
+      )
+      |> Enum.flat_map(fn
+        {:ok, {txid, tx}} when is_map(tx) -> [{txid, tx}]
+        _ -> []
+      end)
+
+    # Cache previous txs so each is fetched once
+    prev_ids =
+      txs
+      |> Enum.flat_map(fn {_id, tx} ->
+        for vin <- tx["vin"] || [], vid = vin["txid"], do: vid
+      end)
+      |> Enum.uniq()
+      |> Enum.reject(&(&1 in Enum.map(txs, fn {id, _} -> id end)))
+
+    prev_cache =
+      prev_ids
+      |> Task.async_stream(
+        fn txid ->
+          case Zcashex.getrawtransaction(txid, 1) do
+            {:ok, tx} -> {txid, tx}
+            _ -> {txid, nil}
+          end
+        end,
+        max_concurrency: 16,
+        timeout: 30_000,
+        on_timeout: :kill_task
+      )
+      |> Enum.flat_map(fn
+        {:ok, {txid, tx}} when is_map(tx) -> [{txid, tx}]
+        _ -> []
+      end)
+      |> Map.new()
+
+    txs
+    |> Enum.map(fn {txid, tx} ->
       incoming = sum_matching_vout(tx, address)
-      outgoing = sum_matching_vin(tx, address)
+      outgoing = sum_matching_vin(tx, address, prev_cache)
       tx
       |> Map.put("txid", txid)
       |> Map.put("incoming", incoming)
@@ -217,7 +257,7 @@ defmodule ZcashExplorerWeb.AddressLive do
     |> Enum.sum()
   end
 
-  defp sum_matching_vin(tx, address) do
+  defp sum_matching_vin(tx, address, prev_cache) do
     (tx["vin"] || [])
     |> Enum.map(fn vin ->
       if Map.has_key?(vin, "coinbase") do
@@ -225,8 +265,8 @@ defmodule ZcashExplorerWeb.AddressLive do
       else
         prev_txid = vin["txid"]
         prev_vout_idx = vin["vout"]
-        {:ok, prev_tx} = Zcashex.getrawtransaction(prev_txid, 1)
-        prev_vout = Enum.at(prev_tx["vout"] || [], prev_vout_idx)
+        prev_tx = Map.get(prev_cache, prev_txid) || %{}
+        prev_vout = Enum.at(prev_tx["vout"] || [], prev_vout_idx || 0)
         case prev_vout do
           %{"scriptPubKey" => %{"addresses" => [^address]}} ->
             Map.get(prev_vout, "valueZat", 0)
