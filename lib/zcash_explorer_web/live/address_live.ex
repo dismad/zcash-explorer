@@ -7,7 +7,8 @@ defmodule ZcashExplorerWeb.AddressLive do
     {:ok, info} = Cachex.get(:app_cache, "metrics")
     latest_block = info["blocks"]
 
-    default_range = 1152
+    # Keep the window small; a busy address over 1152 blocks never finishes
+    default_range = 144
     e = params["e"] |> parse_int(latest_block)
     s = params["s"] |> parse_int(latest_block - default_range)
     capped_e = min(e, latest_block)
@@ -15,7 +16,8 @@ defmodule ZcashExplorerWeb.AddressLive do
     {:ok, balance} = Zcashex.getaddressbalance(address)
     {:ok, txids} = Zcashex.getaddresstxids(address, s, capped_e)
 
-    txs = enrich_transactions(txids, address)
+    # Most recent 25 only
+    txs = enrich_transactions(Enum.take(txids, -25), address)
     qr = generate_qr(address)
 
     total_received = Enum.reduce(txs, 0, fn tx, acc -> acc + tx["incoming"] end)
@@ -188,62 +190,30 @@ defmodule ZcashExplorerWeb.AddressLive do
   defp format_zec(_), do: "0"
 
   defp enrich_transactions(txids, address) do
-    # Fetch all txs in parallel, then resolve previous outputs with a cache
-    txs =
-      txids
-      |> Task.async_stream(
-        fn txid ->
-          case Zcashex.getrawtransaction(txid, 1) do
-            {:ok, tx} -> {txid, tx}
-            _ -> {txid, nil}
-          end
-        end,
-        max_concurrency: 16,
-        timeout: 30_000,
-        on_timeout: :kill_task
-      )
-      |> Enum.flat_map(fn
-        {:ok, {txid, tx}} when is_map(tx) -> [{txid, tx}]
-        _ -> []
-      end)
-
-    # Cache previous txs so each is fetched once
-    prev_ids =
-      txs
-      |> Enum.flat_map(fn {_id, tx} ->
-        for vin <- tx["vin"] || [], vid = vin["txid"], do: vid
-      end)
-      |> Enum.uniq()
-      |> Enum.reject(&(&1 in Enum.map(txs, fn {id, _} -> id end)))
-
-    prev_cache =
-      prev_ids
-      |> Task.async_stream(
-        fn txid ->
-          case Zcashex.getrawtransaction(txid, 1) do
-            {:ok, tx} -> {txid, tx}
-            _ -> {txid, nil}
-          end
-        end,
-        max_concurrency: 16,
-        timeout: 30_000,
-        on_timeout: :kill_task
-      )
-      |> Enum.flat_map(fn
-        {:ok, {txid, tx}} when is_map(tx) -> [{txid, tx}]
-        _ -> []
-      end)
-      |> Map.new()
-
-    txs
-    |> Enum.map(fn {txid, tx} ->
-      incoming = sum_matching_vout(tx, address)
-      outgoing = sum_matching_vin(tx, address, prev_cache)
-      tx
-      |> Map.put("txid", txid)
-      |> Map.put("incoming", incoming)
-      |> Map.put("outgoing", outgoing)
-      |> Map.put("height", tx["height"])
+    # Incoming is in the tx itself. Skip previous-tx lookups (that was the hang).
+    txids
+    |> Task.async_stream(
+      fn txid ->
+        case Zcashex.getrawtransaction(txid, 1) do
+          {:ok, tx} -> {txid, tx}
+          _ -> {txid, nil}
+        end
+      end,
+      max_concurrency: 8,
+      timeout: 8_000,
+      on_timeout: :kill_task
+    )
+    |> Enum.flat_map(fn
+      {:ok, {txid, tx}} when is_map(tx) ->
+        [
+          tx
+          |> Map.put("txid", txid)
+          |> Map.put("incoming", sum_matching_vout(tx, address))
+          |> Map.put("outgoing", 0)
+          |> Map.put("height", tx["height"])
+        ]
+      _ ->
+        []
     end)
     |> Enum.reverse()
   end
