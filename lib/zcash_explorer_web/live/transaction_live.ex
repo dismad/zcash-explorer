@@ -277,18 +277,20 @@ defmodule ZcashExplorerWeb.TransactionLive do
               <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 py-3 px-3 bg-gray-50 dark:bg-gray-700 rounded border dark:border-gray-600">
                 <div class="min-w-0">
                   <% shown = address || pq_output_label(vout) %>
-                  <div class="flex items-center gap-2 min-w-0">
-                    <%= if shown && is_binary(shown) && (String.starts_with?(shown, "t") or String.starts_with?(shown, "u") or String.starts_with?(shown, "z")) do %>
-                      <a href={"/address/#{shown}"} class="font-mono text-sm text-indigo-600 hover:underline truncate" title={shown}><%= short_addr(shown) %></a>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 mb-1">
                       <%= if badge = address_badge(address_kind(shown)) do %>
                         <% {label, title} = badge %>
-                        <span class="shrink-0 text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title={title}><%= label %></span>
+                        <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title={title}><%= label %></span>
                       <% end %>
+                      <%= if pq do %>
+                        <span class="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" title="Post-quantum transparent output (Bonsai, 160-bit SPHINCS)">PQ</span>
+                      <% end %>
+                    </div>
+                    <%= if shown && is_binary(shown) && (String.starts_with?(shown, "t") or String.starts_with?(shown, "u") or String.starts_with?(shown, "z")) do %>
+                      <a href={"/address/#{shown}"} class="font-mono text-sm text-indigo-600 hover:underline break-all"><%= shown %></a>
                     <% else %>
-                      <span class="font-mono text-sm text-gray-700 dark:text-gray-300 truncate" title={shown}><%= short_addr(shown) %></span>
-                    <% end %>
-                    <%= if pq do %>
-                      <span class="shrink-0 text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" title="Post-quantum transparent output (Bonsai, 160-bit SPHINCS)">PQ</span>
+                      <span class="font-mono text-sm text-gray-700 dark:text-gray-300 break-all"><%= shown %></span>
                     <% end %>
                   </div>
                 </div>
