@@ -351,6 +351,7 @@ defmodule ZcashExplorerWeb.BlockLive do
                           <%= for badge <- pool_badges(full) do %>
                             <%= badge %>
                           <% end %>
+                          <%= if has_pq?(full), do: pq_badge() %>
                           <%= if is_coinbase_struct?(full) do %>
                             <% cb = coinbase_tx_breakdown(full) %>
                             <%= if cb.ironwood > 0 do %>
