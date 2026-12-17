@@ -110,6 +110,7 @@ defmodule ZcashExplorerWeb.RawMempoolLive do
                         <%= for pool <- pools_for(tx) do %>
                           <%= pool_badge(pool) %>
                         <% end %>
+                        <%= if has_pq?(tx), do: pq_badge() %>
                         <%= if turnstile?(tx) do %>
                           <%= pool_badge("turnstile") %>
                         <% end %>

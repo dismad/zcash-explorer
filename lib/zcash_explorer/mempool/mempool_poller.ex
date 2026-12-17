@@ -114,7 +114,8 @@ defmodule ZcashExplorer.Mempool.MempoolPoller do
       "turnstile" => turnstile?,
       "turnstile_zat" => turnstile_zat,
       "turnstile_zec" => turnstile_zat / 100_000_000.0,
-      "ironwood_actions" => ironwood_actions
+      "ironwood_actions" => ironwood_actions,
+      "has_pq" => has_pq?(tx)
     }
   end
 
@@ -128,7 +129,8 @@ defmodule ZcashExplorer.Mempool.MempoolPoller do
       "turnstile" => false,
       "turnstile_zat" => 0,
       "turnstile_zec" => 0.0,
-      "ironwood_actions" => 0
+      "ironwood_actions" => 0,
+      "has_pq" => false
     }
   end
 
