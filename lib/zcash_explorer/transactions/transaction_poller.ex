@@ -112,7 +112,8 @@ defmodule ZcashExplorer.Transactions.TransactionPoller do
       "is_coinbase" => coinbase?,
       "turnstile" => ZcashExplorerWeb.TransactionHelper.turnstile?(z),
       "turnstile_zat" => ZcashExplorerWeb.TransactionHelper.turnstile_amount_zats(z),
-      "ironwood_actions" => ZcashExplorerWeb.TransactionHelper.ironwood_action_count(z)
+      "ironwood_actions" => ZcashExplorerWeb.TransactionHelper.ironwood_action_count(z),
+      "has_pq" => ZcashExplorerWeb.TransactionHelper.has_pq?(z)
     }
   end
 

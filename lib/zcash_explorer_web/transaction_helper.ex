@@ -508,9 +508,14 @@ defmodule ZcashExplorerWeb.TransactionHelper do
 
   @doc "True when the transaction has post-quantum transparent inputs or outputs."
   def has_pq?(tx) when is_map(tx) do
-    pqvin = Map.get(tx, :pqvin) || Map.get(tx, "pqvin") || []
-    pqvout = Map.get(tx, :pqvout) || Map.get(tx, "pqvout") || []
-    pqvin != [] or pqvout != []
+    case Map.get(tx, "has_pq") || Map.get(tx, :has_pq) do
+      true -> true
+      false -> false
+      _ ->
+        pqvin = Map.get(tx, :pqvin) || Map.get(tx, "pqvin") || []
+        pqvout = Map.get(tx, :pqvout) || Map.get(tx, "pqvout") || []
+        pqvin != [] or pqvout != []
+    end
   end
 
   def has_pq?(_), do: false
