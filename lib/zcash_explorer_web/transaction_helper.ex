@@ -505,4 +505,18 @@ defmodule ZcashExplorerWeb.TransactionHelper do
     raw(~S{<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-teal-600 text-white">Bonsai / PQ</span>})
   end
 
+
+  @doc "True when the transaction has post-quantum transparent inputs or outputs."
+  def has_pq?(tx) when is_map(tx) do
+    pqvin = Map.get(tx, :pqvin) || Map.get(tx, "pqvin") || []
+    pqvout = Map.get(tx, :pqvout) || Map.get(tx, "pqvout") || []
+    pqvin != [] or pqvout != []
+  end
+
+  def has_pq?(_), do: false
+
+  def pq_badge do
+    raw(~S{<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" title="Post-quantum transparent (pqvin/pqvout)">PQ</span>})
+  end
+
 end

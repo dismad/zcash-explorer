@@ -132,6 +132,7 @@ defmodule ZcashExplorerWeb.TransactionLive do
                   <span class="text-gray-500 text-sm">Type</span>
                   <%= tx_type(@tx) %>
                   <%= if vb = version_badge(@tx), do: vb %>
+                  <%= if has_pq?(@tx), do: pq_badge() %>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-gray-500 text-sm">Pools</span>
